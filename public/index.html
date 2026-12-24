@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>一夜狼人 One Night Wolf</title>
+<style>
+:root{--bg:#101a33;--panel:#192647;--moon:#ece4c0;--ink:#e9ecf5;--dim:#9aa6c4;--red:#d2574a;--ok:#6fc08f}
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(circle at 80% -10%,#26386b 0,var(--bg) 55%) fixed;color:var(--ink);font:16px/1.55 "Noto Serif TC","Songti TC",Georgia,serif;min-height:100vh}
+main{max-width:520px;margin:0 auto;padding:20px 16px 60px}
+h1{font-size:28px;margin:8px 0 2px;color:var(--moon)}h2{font-size:20px;margin:18px 0 8px;color:var(--moon)}h4{margin:16px 0 6px;color:var(--dim);font-weight:400}
+.top{display:flex;justify-content:space-between;align-items:center}
+button,input{font:inherit;color:var(--ink)}
+button{background:var(--panel);border:1px solid #34467a;border-radius:10px;padding:10px 14px;margin:4px 6px 4px 0;cursor:pointer}
+button:hover{border-color:var(--moon)}button.on{background:var(--moon);color:#1a2140;border-color:var(--moon)}
+button.main{background:var(--moon);color:#1a2140;border-color:var(--moon);font-weight:700}
+button:focus-visible,input:focus-visible{outline:2px solid var(--moon);outline-offset:2px}
+input{background:#0d1530;border:1px solid #34467a;border-radius:10px;padding:10px 12px;width:100%;margin:4px 0}
+.card{background:var(--panel);border-radius:14px;padding:14px 16px;margin:10px 0}
+.role{font-size:34px;color:var(--moon);margin:0}.wolf{color:var(--red)}
+.dim{color:var(--dim);font-size:14px}.code{font-size:30px;letter-spacing:.2em;color:var(--moon)}
+.pl{display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid #2a3a68}
+table{width:100%;border-collapse:collapse;font-size:14px}td,th{padding:6px 4px;border-bottom:1px solid #2a3a68;text-align:left}
+.win{color:var(--ok)}.err{color:var(--red)}
+</style>
+</head>
+<body><main id="app"></main>
+<script src="/socket.io/socket.io.js"></script>
+<script>
+const R={ // [zh, en, descZh, descEn]
+werewolf:['狼人','Werewolf','夜晚認出其他狼人。你要隱藏身份。','Find the other wolves. Hide your identity.'],
+minion:['爪牙','Minion','夜晚知道邊個係狼人，但狼人唔知你。狼人贏你就贏。','You see the wolves; they don\'t see you. You win with them.'],
+mason:['守夜人','Mason','夜晚認出另一個守夜人。','You see the other Mason.'],
+seer:['預言家','Seer','睇一個玩家嘅牌，或者睇兩張中間牌。','Look at one player\'s card, or two centre cards.'],
+robber:['強盜','Robber','同一個玩家交換牌，然後睇你嘅新身份。','Swap with a player, then look at your new card.'],
+troublemaker:['搗蛋鬼','Troublemaker','交換另外兩個玩家嘅牌。','Swap two other players\' cards.'],
+drunk:['酒鬼','Drunk','同一張中間牌交換，你唔會知道新身份。','Swap with a centre card without looking.'],
+insomniac:['失眠者','Insomniac','夜晚最後睇返自己而家嘅牌。','Look at your own card at the end of the night.'],
+hunter:['獵人','Hunter','你出局時，你投票嘅人都一齊出局。','If you die, the player you voted for dies too.'],
+tanner:['皮匠','Tanner','你想自己被淘汰。你出局你就贏。','You want to die. You win if you are eliminated.'],
+villager:['村民','Villager','冇特別能力，靠討論搵出狼人。','No power. Find the wolves by talking.']};
+const T={zh:{t:'一夜狼人',name:'你嘅名稱',create:'開房',join:'加入房間',code:'房號',players:'玩家',start:'開始遊戲（3–10 人）',wait:'等房主開始…',you:'你嘅身份',mates:'同伴：',lone:'你係孤狼，可以睇一張中間牌：',card:'中間牌',skip:'冇行動／準備好',sub:'已提交，等其他人…',seerP:'睇一個玩家嘅牌',seerC:'或揀兩張中間牌睇',ok:'確認',tm:'揀兩個玩家交換佢哋嘅牌',rob:'揀一個玩家交換',dr:'揀一張中間牌交換',day:'白天討論',gov:'開始投票',vote:'你覺得邊個係狼人？',voted:'已投票，等其他人…',vw:'村民陣營勝利',ww:'狼人陣營勝利',tw:'皮匠勝利',again:'再玩一局',init:'原本',fin:'最終',vt:'投畀',dead:'出局',win:'勝',center:'中間牌',noroom:'冇呢個房間',closed:'房間已開始或已滿',sw:(a,b)=>`你交換咗 ${a} 同 ${b} 嘅牌`,dd:i=>`你同中間牌 ${i+1} 交換咗（你唔知新身份）`,ins:'你而家嘅牌：',nw:'今局冇狼人喺玩家入面',left:'討論時間',nobody:'冇人出局'},
+en:{t:'One Night Wolf',name:'Your name',create:'Create room',join:'Join room',code:'Room code',players:'Players',start:'Start game (3–10 players)',wait:'Waiting for the host…',you:'Your role',mates:'Teammates: ',lone:'You are the lone wolf. Look at one centre card:',card:'Centre',skip:'No action / ready',sub:'Submitted. Waiting for others…',seerP:'Look at one player\'s card',seerC:'Or pick two centre cards',ok:'Confirm',tm:'Pick two players to swap',rob:'Pick a player to swap with',dr:'Pick a centre card to swap with',day:'Day discussion',gov:'Start voting',vote:'Who do you think is a wolf?',voted:'Voted. Waiting for others…',vw:'Village team wins',ww:'Werewolf team wins',tw:'Tanner wins',again:'Play again',init:'Start',fin:'End',vt:'Voted',dead:'Out',win:'Won',center:'Centre cards',noroom:'Room not found',closed:'Game already started or full',sw:(a,b)=>`You swapped ${a} and ${b}`,dd:i=>`You swapped with centre card ${i+1} (you don't know the new role)`,ins:'Your card is now: ',nw:'No wolf is among the players this game',left:'Discussion',nobody:'Nobody died'}};
+const sk=io(),$=s=>document.querySelector(s),e=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+let L=localStorage.lang||'zh',room=null,you=null,info=null,end=null,pick=[],sent=false,voted=false,err='',tick=null,t0=0;
+const rn=k=>R[k][L=='zh'?0:1],rd=k=>R[k][L=='zh'?2:3],isW=k=>['werewolf','minion','mysticwolf','dreamwolf'].includes(k);
+sk.on('room',r=>{if(r.phase!==(room&&room.phase)){pick=[];sent=false;voted=false;if(r.phase=='day'){t0=Date.now()}if(r.phase=='night'){you=info=end=null}}room=r;render()});
+sk.on('you',x=>{you=x;render()});sk.on('info',x=>{info=x;render()});sk.on('end',x=>{end=x;render()});
+sk.on('err',x=>{err=x;render()});
+setInterval(()=>{if(room&&room.phase=='day'&&$('#tm')){const s=Math.max(0,300-((Date.now()-t0)/1000|0));$('#tm').textContent=(s/60|0)+':'+String(s%60).padStart(2,'0')}},500);
+const nameV=()=>($('#nm')?.value||localStorage.nm||'').trim();
+function go(f){localStorage.nm=nameV();err='';sk.emit(f,...(f=='join'?[$('#cd').value,nameV()]:[nameV()]))}
+const act=o=>{sent=true;sk.emit('act',o);render()},tg=(x,n)=>{pick=pick.includes(x)?pick.filter(y=>y!=x):[...pick,x].slice(-n);render()};
+const lang=()=>{L=L=='zh'?'en':'zh';localStorage.lang=L;render()};
+function render(){
+ const t=T[L],a=$('#app');let h=`<div class="top"><h1>${t.t}</h1><button onclick="lang()">${L=='zh'?'EN':'中文'}</button></div>`;
+ if(!room){h+=`<div class="card"><input id="nm" placeholder="${t.name}" maxlength="12" value="${e(localStorage.nm||'')}"><button class="main" onclick="go('create')">${t.create}</button><h4>${t.code}</h4><input id="cd" maxlength="4" placeholder="ABCD" style="text-transform:uppercase"><button onclick="go('join')">${t.join}</button>${err?`<p class="err">${t[err]}</p>`:''}</div>`;return a.innerHTML=h}
+ const me=sk.id,host=room.host===me,o=room.players.filter(p=>p.id!==me);
+ const P=f=>o.map(p=>`<button onclick="${f}('${p.id}')">${e(p.name)}</button>`).join('');
+ const C=f=>[0,1,2].map(i=>`<button onclick="${f}(${i})">${t.card} ${i+1}</button>`).join('');
+ const TG=(arr,key,n,lab)=>arr.map(x=>`<button class="${pick.includes(x[0])?'on':''}" onclick="tg(${JSON.stringify(x[0])},${n})">${e(x[1])}</button>`).join('');
+ const list=`<div class="card"><b>${t.players}</b>`+room.players.map(p=>`<div class="pl"><span>${e(p.name)}${p.id===room.host?' ★':''}</span><span class="dim">${(room.phase=='night'&&p.done)||(room.phase=='vote'&&p.voted)?'✓':''}</span></div>`).join('')+'</div>';
+ const msgs=(info||[]).map(m=>`<p>${m[0]=='c'?`${t.card} ${m[1]+1}: <b>${rn(m[2])}</b>`:m[0]=='p'?`${e(m[1])}: <b>${rn(m[2])}</b>`:m[0]=='s'?t.sw(e(m[1]),e(m[2])):m[0]=='d'?t.dd(m[1]):m[0]=='m'?t.mv:t.ins+`<b>${rn(m[1])}</b>`}</p>`).join('');
+ const roleCard=you?`<div class="card"><div class="dim">${t.you}</div><p class="role ${isW(you.role)?'wolf':''}">${rn(you.role)}</p><p class="dim">${rd(you.role)}</p>${['werewolf','minion','mason','mysticwolf','beholder'].includes(you.role)?`<p>${t.mates}${you.mates.length?e(you.mates.join('、')):'—'}</p>`:''}</div>`:'';
+ if(room.phase=='lobby'){h+=`<div class="card"><div class="dim">${t.code}</div><div class="code">${room.code}</div></div>`+list+(host?`<button class="main" ${room.players.length<3?'disabled':''} onclick="sk.emit('start')">${t.start}</button>`:`<p class="dim">${t.wait}</p>`)}
+ else if(room.phase=='night'&&you){h+=roleCard;
+  if(sent)h+=`<p class="dim">${t.sub}</p>`;else{const r=you.role;
+   if(r=='werewolf'&&you.lone)h+=`<h4>${t.lone}</h4>${C('aw')}`;
+   if(r=='seer')h+=`<h4>${t.seerP}</h4>${P('ap')}<h4>${t.seerC}</h4>`+TG([0,1,2].map(i=>[i,t.card+' '+(i+1)]),'c',2)+`<br><button class="main" onclick="act({t:'c',a:pick})" ${pick.length==2?'':'disabled'}>${t.ok}</button>`;
+   if(r=='robber')h+=`<h4>${t.rob}</h4>${P('ap')}`;
+   if(r=='troublemaker')h+=`<h4>${t.tm}</h4>`+TG(o.map(p=>[p.id,p.name]),'s',2)+`<br><button class="main" onclick="act({t:'s',a:pick})" ${pick.length==2?'':'disabled'}>${t.ok}</button>`;
+   if(r=='mysticwolf'||r=='sentinel')h+=`<h4>${t[r]}</h4>${P('ap')}`;
+   if(r=='apprenticeseer')h+=`<h4>${t.as}</h4>${C('aw')}`;
+   if(r=='investigator')h+=`<h4>${t.pi}</h4>`+TG(o.map(p=>[p.id,p.name]),'i',2)+`<br><button class="main" onclick="act({t:'i',a:pick})" ${pick.length?'':'disabled'}>${t.ok}</button>`;
+   if(r=='villageidiot')h+=`<h4>${t.vi}</h4><button onclick="act({t:'m',a:'l'})">${t.l}</button><button onclick="act({t:'m',a:'r'})">${t.r}</button>`;
+   if(r=='drunk')h+=`<h4>${t.dr}</h4>${C('ad')}`;
+   h+=`<br><button onclick="act({t:'ok'})">${t.skip}</button>`}
+  h+=list}
+ else if(room.phase=='day'||room.phase=='vote'){h+=roleCard+(msgs?`<div class="card">${msgs}</div>`:'');
+  if(room.phase=='day')h+=`<h2>${t.day}</h2><div class="code" id="tm">5:00</div>`+(host?`<button class="main" onclick="sk.emit('tovote')">${t.gov}</button>`:'');
+  else h+=`<h2>${t.vote}</h2>`+(voted?`<p class="dim">${t.voted}</p>`:P('vo'));
+  h+=list}
+ else if(room.phase=='end'&&end){const w=end.tanner&&!end.village?t.tw:end.village?t.vw:t.ww;
+  h+=`<h2>${w}${end.tanner&&end.village?' + '+t.tw:''}</h2>${end.noWolf?`<p class="dim">${t.nw}</p>`:''}<div class="card"><table><tr><th></th><th>${t.init}</th><th>${t.fin}</th><th>${t.vt}</th><th></th></tr>`+end.rows.map(r=>`<tr><td>${e(r.name)}</td><td>${rn(r.init)}</td><td>${rn(r.final)}</td><td>${e(r.vote||'')}</td><td>${r.dead?'☠ ':''}<span class="win">${r.win?t.win:''}</span></td></tr>`).join('')+`</table></div><p>${t.center}: ${end.center.map(rn).join(' / ')}</p>`+(end.rows.some(r=>r.dead)?'':`<p class="dim">${t.nobody}</p>`)+(host?`<button class="main" onclick="sk.emit('start')">${t.again}</button>`:`<p class="dim">${t.wait}</p>`)+list}
+ a.innerHTML=h}
+const ap=id=>act({t:'p',a:id}),ad=i=>act({t:'d',a:i}),aw=i=>act({t:'c',a:[i]}),vo=id=>{voted=true;sk.emit('vote',id);render()};
+Object.assign(R,{
+mysticwolf:['神秘狼人','Mystic Wolf','同狼人一齊醒，另外可以睇一個玩家嘅牌。','Wake with the wolves and also look at one player\'s card.'],
+dreamwolf:['夢狼','Dream Wolf','你係狼人，但夜晚唔會醒，其他狼人唔識你。','You are a wolf but sleep all night; other wolves don\'t know you.'],
+apprenticeseer:['預言家學徒','Apprentice Seer','睇一張中間牌。','Look at one centre card.'],
+investigator:['靈異調查員','Paranormal Investigator','逐個睇最多兩個玩家嘅牌，睇到狼人或皮匠就變成佢。','Look at up to two players\' cards; if you see a wolf or Tanner, you become it.'],
+sentinel:['哨兵','Sentinel','俾一個玩家加護盾，佢嘅牌今晚唔可以被睇或移動。','Shield a player: their card can\'t be viewed or moved tonight.'],
+villageidiot:['村中傻子','Village Idiot','將所有其他玩家嘅牌向左或向右傳一位。','Shift everyone else\'s card one seat left or right.'],
+beholder:['守望者','Beholder','夜晚知道邊個係預言家。','You learn who the Seer is.'],
+bodyguard:['保鑣','Bodyguard','你投票嗰個人今日唔會出局。','The player you vote for cannot be eliminated.'],
+prince:['王子','Prince','你唔會被投票淘汰。','You cannot be eliminated by vote.']});
+Object.assign(T.zh,{mysticwolf:'睇一個玩家嘅牌',sentinel:'揀一個玩家加護盾',as:'揀一張中間牌睇',pi:'揀最多兩個玩家（逐個睇）',vi:'將其他人嘅牌傳向：',l:'左',r:'右',mv:'你移動咗其他玩家嘅牌'});
+Object.assign(T.en,{mysticwolf:'Look at one player\'s card',sentinel:'Pick a player to shield',as:'Pick a centre card to look at',pi:'Pick up to two players (viewed in order)',vi:'Shift everyone else\'s card:',l:'Left',r:'Right',mv:'You shifted the other players\' cards'});
+render();
+</script>
+</body>
+</html>
